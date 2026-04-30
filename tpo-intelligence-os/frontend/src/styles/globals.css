@@ -1,0 +1,58 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --bg: 220 16% 7%;
+    --surface: 220 14% 10%;
+    --border: 220 10% 16%;
+    --accent: 166 84% 52%;
+    --accent-dim: 166 40% 30%;
+    --muted: 220 8% 40%;
+    --foreground: 220 10% 92%;
+    --foreground-dim: 220 8% 60%;
+  }
+
+  * { @apply border-border; }
+  html { @apply bg-bg text-foreground; scroll-behavior: smooth; }
+  body { @apply font-sans antialiased; background: hsl(var(--bg)); }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: hsl(var(--border)); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: hsl(var(--muted)); }
+}
+
+@layer utilities {
+  .glass {
+    background: hsla(220, 14%, 10%, 0.7);
+    backdrop-filter: blur(12px);
+    border: 1px solid hsl(var(--border));
+  }
+
+  .glow-accent {
+    box-shadow: 0 0 20px hsla(166, 84%, 52%, 0.15), 0 0 40px hsla(166, 84%, 52%, 0.05);
+  }
+
+  .text-gradient {
+    background: linear-gradient(135deg, hsl(var(--accent)) 0%, hsl(180, 70%, 65%) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .noise-bg {
+    position: relative;
+  }
+  .noise-bg::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 0;
+    border-radius: inherit;
+  }
+}

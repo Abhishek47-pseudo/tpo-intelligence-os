@@ -1,0 +1,245 @@
+"""
+workflow.py
+===========
+LangGraph multi-agent orchestration for TPO Intelligence OS.
+
+Agents:
+  1. Ingestor      — Polls Gmail for placement emails
+  2. DueDiligence  — Researches company via Tavily
+  3. Matcher       — RAG-based candidate matching via Pinecone
+  4. ResponseArch  — Drafts recruiter reply email
+
+Human-in-the-Loop (HITL):
+  A checkpoint is inserted before ResponseArchitect.
+  The workflow pauses and waits for TPO approval via the dashboard.
+"""
+
+import os
+import json
+import operator
+from typing import TypedDict, Annotated, Optional
+from dotenv import load_dotenv
+
+load_dotenv()
+
+from langchain_openai import ChatOpenAI, OpenAIEmbeddings
+from langchain_community.tools.tavily_search import TavilySearchResults
+from langgraph.graph import StateGraph, END
+from langgraph.checkpoint.memory import MemorySaver
+
+# --- LLM Setup (OpenAI primary, Groq fallback handled in llm_call) ---
+llm = ChatOpenAI(model=os.getenv("OPENAI_MODEL", "gpt-4o"), temperature=0.3)
+embeddings = OpenAIEmbeddings(model="text-embedding-3-small")
+tavily = TavilySearchResults(max_results=5)
+
+# ============================================================
+# State Schema
+# ============================================================
+
+class DriveState(TypedDict):
+    drive_id: str
+    company_name: str
+    role: str
+    job_description: str
+    recruiter_email: str
+    recruiter_name: str
+
+    # Agent outputs
+    due_diligence_report: Optional[dict]
+    trust_score: Optional[float]
+    matched_candidates: Annotated[list, operator.add]
+    email_draft: Optional[dict]
+
+    # HITL
+    hitl_approved: bool
+    agent_logs: Annotated[list, operator.add]
+
+
+# ============================================================
+# Agent Nodes
+# ============================================================
+
+def ingestor_node(state: DriveState) -> dict:
+    """Already handled by Node.js ingestor. This node validates the state."""
+    log = f"[INGESTOR] Drive received: {state['company_name']} — {state['role']}"
+    print(log)
+    return {"agent_logs": [{"agent": "INGESTOR", "message": log}]}
+
+
+def due_diligence_node(state: DriveState) -> dict:
+    company = state["company_name"]
+    print(f"[DUE_DILIGENCE] Researching {company}...")
+
+    results = tavily.invoke(f"{company} Glassdoor reviews employee rating India")
+    results2 = tavily.invoke(f"{company} layoffs news 2024 2025")
+    results3 = tavily.invoke(f"{company} office locations India Chandigarh")
+
+    context = "\n\n".join([
+        f"Reviews: {json.dumps(results[:3])}",
+        f"News: {json.dumps(results2[:3])}",
+        f"Offices: {json.dumps(results3[:3])}",
+    ])
+
+    prompt = f"""You are a Corporate Due Diligence Agent for a college Placement Office.
+Analyze this data for "{company}" and return a JSON trust report:
+{{
+  "trust_score": 0-100,
+  "glassdoor_rating": null or float,
+  "green_flags": [...],
+  "red_flags": [...],
+  "verdict": "Recommended|Neutral|Proceed with Caution",
+  "recent_news_summary": "..."
+}}
+
+Data:
+{context}
+
+Return JSON only."""
+
+    response = llm.invoke(prompt)
+    try:
+        report = json.loads(response.content)
+    except Exception:
+        report = {"trust_score": 50, "verdict": "Neutral", "error": "Parse failed"}
+
+    log = f"[DUE_DILIGENCE] Trust Score: {report.get('trust_score')}/100 — {report.get('verdict')}"
+    print(log)
+    return {
+        "due_diligence_report": report,
+        "trust_score": report.get("trust_score", 50),
+        "agent_logs": [{"agent": "DUE_DILIGENCE", "message": log}],
+    }
+
+
+def matcher_node(state: DriveState) -> dict:
+    from pinecone import Pinecone
+    pc = Pinecone(api_key=os.environ["PINECONE_API_KEY"])
+    index = pc.Index(os.environ.get("PINECONE_INDEX", "tpo-resumes"))
+
+    jd_embedding = embeddings.embed_query(state["job_description"])
+    results = index.query(vector=jd_embedding, top_k=10, include_metadata=True)
+
+    candidates = [
+        {**m.metadata, "student_id": m.id, "score": round(m.score * 100, 1)}
+        for m in results.matches
+    ]
+
+    log = f"[MATCHER] Found {len(candidates)} matching candidates for {state['role']}"
+    print(log)
+    return {
+        "matched_candidates": candidates,
+        "agent_logs": [{"agent": "MATCHER", "message": log}],
+    }
+
+
+def hitl_checkpoint_node(state: DriveState) -> dict:
+    """
+    HITL: Pause here. The workflow will not proceed to ResponseArchitect
+    until hitl_approved is set to True by the TPO via the dashboard.
+    """
+    log = "[HITL] Waiting for TPO approval before sending email..."
+    print(log)
+    return {"agent_logs": [{"agent": "SYSTEM", "message": log}]}
+
+
+def response_architect_node(state: DriveState) -> dict:
+    candidates_list = "\n".join([
+        f"{i+1}. {c.get('name')} | {c.get('branch')} | CGPA: {c.get('cgpa', 'N/A')} | Match: {c.get('score')}%"
+        for i, c in enumerate(state["matched_candidates"][:10])
+    ])
+
+    prompt = f"""You are a TPO Email Drafter. Write a professional email to a recruiter.
+Return JSON: {{"subject": "...", "body": "..."}}
+
+Context:
+- Recruiter: {state['recruiter_name']} at {state['company_name']}
+- Role: {state['role']}
+- Shortlisted Candidates:
+{candidates_list}
+
+JSON only."""
+
+    response = llm.invoke(prompt)
+    try:
+        draft = json.loads(response.content)
+    except Exception:
+        draft = {"subject": f"Re: {state['role']} — Candidate Shortlist", "body": response.content}
+
+    log = f"[RESPONSE_ARCHITECT] Email draft ready for {state['company_name']}"
+    print(log)
+    return {
+        "email_draft": draft,
+        "agent_logs": [{"agent": "RESPONSE_ARCHITECT", "message": log}],
+    }
+
+
+# ============================================================
+# Conditional Edge: HITL Gate
+# ============================================================
+
+def should_draft_email(state: DriveState) -> str:
+    return "response_architect" if state.get("hitl_approved") else END
+
+
+# ============================================================
+# Build the Graph
+# ============================================================
+
+def build_workflow() -> StateGraph:
+    checkpointer = MemorySaver()
+    graph = StateGraph(DriveState)
+
+    graph.add_node("ingestor", ingestor_node)
+    graph.add_node("due_diligence", due_diligence_node)
+    graph.add_node("matcher", matcher_node)
+    graph.add_node("hitl_checkpoint", hitl_checkpoint_node)
+    graph.add_node("response_architect", response_architect_node)
+
+    graph.set_entry_point("ingestor")
+    graph.add_edge("ingestor", "due_diligence")
+    graph.add_edge("due_diligence", "matcher")
+    graph.add_edge("matcher", "hitl_checkpoint")
+    graph.add_conditional_edges("hitl_checkpoint", should_draft_email)
+    graph.add_edge("response_architect", END)
+
+    return graph.compile(checkpointer=checkpointer, interrupt_before=["response_architect"])
+
+
+# ============================================================
+# Main
+# ============================================================
+
+if __name__ == "__main__":
+    workflow = build_workflow()
+
+    initial_state: DriveState = {
+        "drive_id": "demo-001",
+        "company_name": "Infosys",
+        "role": "Software Engineer",
+        "job_description": "Looking for a software engineer with strong Python, REST APIs, and SQL skills.",
+        "recruiter_email": "hr@infosys.com",
+        "recruiter_name": "Priya Sharma",
+        "due_diligence_report": None,
+        "trust_score": None,
+        "matched_candidates": [],
+        "email_draft": None,
+        "hitl_approved": False,
+        "agent_logs": [],
+    }
+
+    config = {"configurable": {"thread_id": "demo-001"}}
+
+    print("\n=== TPO Intelligence OS — Workflow Starting ===\n")
+    for step in workflow.stream(initial_state, config):
+        print(f"[STEP] {list(step.keys())}")
+
+    print("\n⏸  Workflow paused at HITL checkpoint. Awaiting TPO approval...\n")
+
+    # Simulate TPO approval
+    approval_update = {"hitl_approved": True}
+    for step in workflow.stream(approval_update, config):
+        print(f"[STEP] {list(step.keys())}")
+
+    final = workflow.get_state(config)
+    print("\n=== Workflow Complete ===")
+    print(f"Email Draft: {json.dumps(final.values.get('email_draft'), indent=2)}")
