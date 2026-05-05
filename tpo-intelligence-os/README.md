@@ -13,15 +13,15 @@
 | Database | Supabase (PostgreSQL + Auth) |
 | AI Orchestration | LangGraph (Python) |
 | Vector Search | Pinecone |
-| Tools | Gmail API, Tavily API |
-| LLM | OpenAI GPT-4o (primary) + Groq Llama-3.1 (fallback) |
+| Tools | Tavily API |
+| LLM | Groq Llama-3.1 (primary) |
 
 ---
 
 ## Agentic Architecture
 
 ```
-Gmail Ingestor → Due Diligence (Tavily) → Matcher (RAG/Pinecone)
+Email Ingestor (simulated) → Due Diligence (Tavily) → Matcher (RAG/Pinecone)
        → ⏸ HITL Checkpoint → Response Architect → Email Sent
 ```
 
@@ -49,10 +49,11 @@ cp .env.example .env
 Required keys:
 - `SUPABASE_URL` + `SUPABASE_SERVICE_KEY` + `SUPABASE_ANON_KEY`
 - `PINECONE_API_KEY` + `PINECONE_INDEX` + `PINECONE_ENVIRONMENT`
-- `OPENAI_API_KEY`
 - `GROQ_API_KEY`
 - `TAVILY_API_KEY`
 - `JWT_SECRET` (any random string)
+
+Supabase Auth supports OAuth sign-in providers without Google Cloud dependencies.
 
 Copy `.env` to `backend/.env` as well (or symlink).
 
@@ -137,7 +138,7 @@ tpo-intelligence-os/
 - **Due Diligence** — Automated company research with Glassdoor rating + Trust Score
 - **RAG Matching** — Embeds JD, queries Pinecone for top-10 student matches
 - **Human-in-the-Loop** — TPO must click "Approve Shortlist" before any email is sent
-- **LLM Fallback** — OpenAI fails → automatically retries with Groq
+- **LLM Provider** — Groq Llama-3.1-70b
 - **Student Vault** — Paginated, searchable table of 500+ vectorized resumes
 
 ---

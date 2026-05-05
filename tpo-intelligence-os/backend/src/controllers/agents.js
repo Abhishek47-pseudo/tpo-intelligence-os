@@ -2,12 +2,12 @@ import { emitAgentEvent } from '../services/agentEventBus.js';
 import { supabase } from '../config/supabase.js';
 import { chat } from '../services/llm.js';
 
-// Simulates Gmail ingestion — in production, wire up Gmail API OAuth here
+// Simulates email ingestion — in production, wire up a real email ingestion service here
 export async function triggerIngestor(req, res, next) {
   try {
-    emitAgentEvent('INGESTOR', 'info', 'Polling Gmail for placement-related emails...');
+    emitAgentEvent('INGESTOR', 'info', 'Polling placement email inbox...');
 
-    // Simulated result — replace with real Gmail API call
+    // Simulated result — replace with a real inbox parsing implementation
     const simulatedEmails = [
       {
         subject: 'Campus Placement Drive — Software Engineer at TechCorp',

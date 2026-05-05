@@ -21,14 +21,27 @@ async function request(path, options = {}) {
     return;
   }
 
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Request failed');
+  const contentType = res.headers.get('content-type');
+  let data;
+  
+  if (contentType?.includes('application/json')) {
+    data = await res.json();
+  } else {
+    const text = await res.text();
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}: ${text.substring(0, 100)}`);
+    }
+    return text;
+  }
+
+  if (!res.ok) throw new Error(data.error || data.detail || 'Request failed');
   return data;
 }
 
 export const api = {
   auth: {
     login: (body) => request('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
+    register: (body) => request('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
     me: () => request('/auth/me'),
   },
   drives: {

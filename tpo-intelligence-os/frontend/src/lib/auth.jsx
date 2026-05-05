@@ -25,13 +25,22 @@ export function AuthProvider({ children }) {
     setUser(user);
   };
 
+  const register = async (email, password, name, role) => {
+    const response = await api.auth.register({ email, password, name, role });
+    if (response.token && response.user) {
+      localStorage.setItem('tpo_token', response.token);
+      setUser(response.user);
+    }
+    return response;
+  };
+
   const logout = () => {
     localStorage.removeItem('tpo_token');
     setUser(null);
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   );

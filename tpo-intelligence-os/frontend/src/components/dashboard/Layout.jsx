@@ -64,12 +64,12 @@ export default function Layout() {
         {/* User */}
         <div className="px-3 py-3 border-t border-border">
           <div className="flex items-center gap-3">
-            <div className="w-7 h-7 rounded-full bg-accent/20 flex items-center justify-center text-xs font-medium text-accent">
-              {user?.email?.[0]?.toUpperCase() || 'T'}
+            <div className="w-7 h-7 rounded-full bg-accent/20 flex items-center justify-center text-xs font-medium text-accent uppercase">
+              {user?.name?.[0] || user?.email?.[0] || 'U'}
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-medium text-foreground truncate">{user?.email}</p>
-              <p className="text-xs text-muted">TPO Officer</p>
+              <p className="text-xs font-medium text-foreground truncate">{user?.name || user?.email}</p>
+              <p className="text-[10px] uppercase tracking-wider font-semibold text-accent mt-0.5">{user?.role || 'TPO'}</p>
             </div>
             <button onClick={() => { logout(); navigate('/login'); }} className="text-muted hover:text-foreground transition-colors">
               <LogOut size={13} />

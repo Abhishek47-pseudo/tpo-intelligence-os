@@ -85,6 +85,13 @@ export default function LoginPage() {
               {loading ? 'Authenticating...' : 'Sign In'}
             </button>
           </form>
+
+          <p className="text-center text-xs text-muted mt-4">
+            Don't have an account?{' '}
+            <a href="/register" className="text-accent underline hover:text-accent/80">
+              Sign up
+            </a>
+          </p>
         </div>
 
         <p className="text-center text-xs text-muted mt-4">

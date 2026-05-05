@@ -25,7 +25,7 @@
 ## Agent Pipeline
 
 ```
-Gmail Ingestor
+Email Ingestor
       │
       ▼
 Due Diligence Agent (Tavily)
@@ -46,17 +46,17 @@ Response Architect
 
 | Layer         | Primary     | Fallback |
 |---------------|-------------|----------|
-| Chat/Analysis | OpenAI GPT-4o | Groq Llama-3.1-70b |
-| Embeddings    | text-embedding-3-small | — |
+| Chat/Analysis | Groq Llama-3.1-70b | — |
+| Embeddings    | Groq embeddings | — |
 
 ## Data Flow
 
 1. **Resume Ingestion**: PDF → Text → Embedding → Pinecone + Supabase
-2. **Email Ingestion**: Gmail API → LLM Parsing → `placement_drives` table
+2. **Email Ingestion**: simulated inbox → LLM Parsing → `placement_drives` table
 3. **Due Diligence**: Tavily x4 queries → LLM → Trust Score → stored in drive
 4. **Matching**: JD → Embedding → Pinecone query → top-10 students
 5. **HITL**: Drive status = `matched` → TPO approves → status = `approved`
-6. **Outreach**: LLM drafts email → Gmail API sends (only post-approval)
+6. **Outreach**: LLM drafts email → simulated delivery (only post-approval)
 
 ## WebSocket Events
 

@@ -54,7 +54,7 @@ Triggers the Matcher Agent. Returns array of matched candidates.
 Triggers Response Architect. Returns `{ subject, body }`.
 
 ### POST /drives/:id/send-email
-Sends email via Gmail API. **Requires `status = 'approved'`** (HITL guard).
+Sends email via a delivery placeholder. **Requires `status = 'approved'`** (HITL guard).
 
 ---
 
@@ -79,7 +79,7 @@ Removes from Supabase and Pinecone.
 ## Agents
 
 ### POST /agents/ingest
-Manually triggers the Gmail Ingestor. Returns parsed email data.
+Manually triggers the email ingestor simulation. Returns parsed email data.
 
 ---
 

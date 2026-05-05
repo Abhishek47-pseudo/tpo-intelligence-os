@@ -4,7 +4,7 @@ workflow.py
 LangGraph multi-agent orchestration for TPO Intelligence OS.
 
 Agents:
-  1. Ingestor      — Polls Gmail for placement emails
+  1. Ingestor      — Polls placement email inbox (simulated)
   2. DueDiligence  — Researches company via Tavily
   3. Matcher       — RAG-based candidate matching via Pinecone
   4. ResponseArch  — Drafts recruiter reply email
@@ -22,15 +22,33 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from langchain_openai import ChatOpenAI, OpenAIEmbeddings
-from langchain_community.tools.tavily_search import TavilySearchResults
+import groq
+from langchain_tavily import TavilySearch
+from sentence_transformers import SentenceTransformer
 from langgraph.graph import StateGraph, END
 from langgraph.checkpoint.memory import MemorySaver
 
-# --- LLM Setup (OpenAI primary, Groq fallback handled in llm_call) ---
-llm = ChatOpenAI(model=os.getenv("OPENAI_MODEL", "gpt-4o"), temperature=0.3)
-embeddings = OpenAIEmbeddings(model="text-embedding-3-small")
-tavily = TavilySearchResults(max_results=5)
+GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+GROQ_EMBED_MODEL = os.getenv("GROQ_EMBED_MODEL", "nomic-embed-text-v1_5")
+
+groq_client = groq.Groq(api_key=GROQ_API_KEY)
+tavily = TavilySearch(max_results=5)
+_embedder = SentenceTransformer("all-MiniLM-L6-v2")
+
+
+def groq_chat(prompt: str, temperature: float = 0.3, max_tokens: int = 2048) -> str:
+    response = groq_client.chat.completions.create(
+        model=GROQ_MODEL,
+        messages=[{"role": "user", "content": prompt}],
+        temperature=temperature,
+        max_tokens=max_tokens,
+    )
+    return response.choices[0].message.content
+
+
+def groq_embed(text: str) -> list[float]:
+    return _embedder.encode(text, normalize_embeddings=True).tolist()
 
 # ============================================================
 # State Schema
@@ -75,9 +93,9 @@ def due_diligence_node(state: DriveState) -> dict:
     results3 = tavily.invoke(f"{company} office locations India Chandigarh")
 
     context = "\n\n".join([
-        f"Reviews: {json.dumps(results[:3])}",
-        f"News: {json.dumps(results2[:3])}",
-        f"Offices: {json.dumps(results3[:3])}",
+        f"Reviews:\n{results}",
+        f"News:\n{results2}",
+        f"Offices:\n{results3}",
     ])
 
     prompt = f"""You are a Corporate Due Diligence Agent for a college Placement Office.
@@ -96,9 +114,9 @@ Data:
 
 Return JSON only."""
 
-    response = llm.invoke(prompt)
+    response_text = groq_chat(prompt)
     try:
-        report = json.loads(response.content)
+        report = json.loads(response_text)
     except Exception:
         report = {"trust_score": 50, "verdict": "Neutral", "error": "Parse failed"}
 
@@ -116,7 +134,7 @@ def matcher_node(state: DriveState) -> dict:
     pc = Pinecone(api_key=os.environ["PINECONE_API_KEY"])
     index = pc.Index(os.environ.get("PINECONE_INDEX", "tpo-resumes"))
 
-    jd_embedding = embeddings.embed_query(state["job_description"])
+    jd_embedding = groq_embed(state["job_description"])
     results = index.query(vector=jd_embedding, top_k=10, include_metadata=True)
 
     candidates = [
@@ -159,11 +177,11 @@ Context:
 
 JSON only."""
 
-    response = llm.invoke(prompt)
+    response_text = groq_chat(prompt)
     try:
-        draft = json.loads(response.content)
+        draft = json.loads(response_text)
     except Exception:
-        draft = {"subject": f"Re: {state['role']} — Candidate Shortlist", "body": response.content}
+        draft = {"subject": f"Re: {state['role']} — Candidate Shortlist", "body": response_text}
 
     log = f"[RESPONSE_ARCHITECT] Email draft ready for {state['company_name']}"
     print(log)

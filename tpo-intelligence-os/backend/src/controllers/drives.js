@@ -129,7 +129,7 @@ export async function sendEmail(req, res, next) {
       return res.status(403).json({ error: 'Drive must be approved by TPO before sending email.' });
     }
 
-    // TODO: Integrate Gmail API send here
+    // TODO: Integrate email delivery service here
     emitAgentEvent('RESPONSE_ARCHITECT', 'success', `Email sent to recruiter for drive ${req.params.id}.`);
     await supabase.from('placement_drives').update({ status: 'contacted' }).eq('id', req.params.id);
 

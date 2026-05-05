@@ -25,13 +25,14 @@ from dotenv import load_dotenv
 load_dotenv()
 
 import PyPDF2
-from openai import OpenAI
 from pinecone import Pinecone, ServerlessSpec
+from sentence_transformers import SentenceTransformer
 
 # --- Clients ---
-openai_client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
 pc = Pinecone(api_key=os.environ["PINECONE_API_KEY"])
-INDEX_NAME = os.environ.get("PINECONE_INDEX", "tpo-resumes")
+INDEX_NAME = os.environ.get("PINECONE_INDEX", "tpo-app")
+_embedder = SentenceTransformer("all-MiniLM-L6-v2")
+EMBED_DIM = 384
 
 
 def get_or_create_index() -> object:
@@ -39,7 +40,7 @@ def get_or_create_index() -> object:
     if INDEX_NAME not in existing:
         pc.create_index(
             name=INDEX_NAME,
-            dimension=1536,
+            dimension=EMBED_DIM,
             metric="cosine",
             spec=ServerlessSpec(cloud="aws", region="us-east-1"),
         )
@@ -57,11 +58,7 @@ def extract_text_from_pdf(path: str) -> str:
 
 
 def embed_text(text: str) -> list[float]:
-    response = openai_client.embeddings.create(
-        model="text-embedding-3-small",
-        input=text,
-    )
-    return response.data[0].embedding
+    return _embedder.encode(text, normalize_embeddings=True).tolist()
 
 
 def process_pdf(path: str, metadata: dict, index) -> str:
