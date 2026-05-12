@@ -26,6 +26,10 @@ SUPABASE_ANON_KEY = os.getenv('SUPABASE_ANON_KEY')
 GROQ_API_KEY = os.getenv('GROQ_API_KEY')
 GROQ_MODEL = os.getenv('GROQ_MODEL', 'llama-3.3-70b-versatile')
 GROQ_EMBED_MODEL = os.getenv('GROQ_EMBED_MODEL', 'nomic-embed-text-v1_5')
+USE_OLLAMA = os.getenv('USE_OLLAMA', 'false').lower() == 'true'
+OLLAMA_MODEL = os.getenv('OLLAMA_MODEL', 'llama3.2:1b') # smaller model recommended for CPU
+OLLAMA_URL = os.getenv('OLLAMA_URL', 'http://localhost:11434/api/chat')
+
 PINECONE_API_KEY = os.getenv('PINECONE_API_KEY')
 PINECONE_INDEX = os.getenv('PINECONE_INDEX')
 PINECONE_ENVIRONMENT = os.getenv('PINECONE_ENVIRONMENT')
@@ -186,6 +190,26 @@ def extract_pdf_text(file_bytes: bytes) -> str:
 
 
 async def llm_chat(messages: List[dict], temperature: float = 0.3, max_tokens: int = 2048, json_mode: bool = False) -> str:
+    if USE_OLLAMA:
+        payload = {
+            'model': OLLAMA_MODEL,
+            'messages': messages,
+            'stream': False,
+            'format': 'json' if json_mode else '',
+            'options': {
+                'temperature': temperature,
+                'num_predict': max_tokens
+            }
+        }
+        try:
+            async with httpx.AsyncClient() as client:
+                response = await client.post(OLLAMA_URL, json=payload, timeout=120)
+                response.raise_for_status()
+                return response.json()['message']['content']
+        except Exception as exc:
+            print(f"[OLLAMA ERROR] {exc}")
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
+
     try:
         response = groq_client.chat.completions.create(
             model=GROQ_MODEL,

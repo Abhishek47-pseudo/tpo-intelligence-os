@@ -17,6 +17,7 @@ Human-in-the-Loop (HITL):
 import os
 import json
 import operator
+import requests
 from typing import TypedDict, Annotated, Optional
 from dotenv import load_dotenv
 
@@ -32,12 +33,34 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
 GROQ_EMBED_MODEL = os.getenv("GROQ_EMBED_MODEL", "nomic-embed-text-v1_5")
 
+USE_OLLAMA = os.getenv("USE_OLLAMA", "false").lower() == "true"
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:1b") # smaller model recommended for CPU
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/api/chat")
+
 groq_client = groq.Groq(api_key=GROQ_API_KEY)
 tavily = TavilySearch(max_results=5)
 _embedder = SentenceTransformer("all-MiniLM-L6-v2")
 
 
 def groq_chat(prompt: str, temperature: float = 0.3, max_tokens: int = 2048) -> str:
+    if USE_OLLAMA:
+        payload = {
+            "model": OLLAMA_MODEL,
+            "messages": [{"role": "user", "content": prompt}],
+            "stream": False,
+            "options": {
+                "temperature": temperature,
+                "num_predict": max_tokens
+            }
+        }
+        try:
+            response = requests.post(OLLAMA_URL, json=payload)
+            response.raise_for_status()
+            return response.json()["message"]["content"]
+        except Exception as e:
+            print(f"[OLLAMA ERROR] {e}")
+            return "{}"
+
     response = groq_client.chat.completions.create(
         model=GROQ_MODEL,
         messages=[{"role": "user", "content": prompt}],
